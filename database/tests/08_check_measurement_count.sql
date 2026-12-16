@@ -1,0 +1,2 @@
+SELECT COUNT(*) AS existing_measurements
+FROM AIR_QUALITY_MEASUREMENT;
