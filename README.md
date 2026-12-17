@@ -101,4 +101,169 @@ The system records alerts in the database but does not yet send external notific
 No data is deleted or archived in this process.
 
 
+---
 
+# Phase II — Data Understanding and Database Design
+
+## Dataset
+
+The project uses hourly PM2.5 measurements from the Kigali US Embassy T640 air quality monitor.
+
+- Dataset: Kigali US Embassy PM2.5 (T640)
+- Source: Carnegie Mellon University, KiltHub
+- DOI: https://doi.org/10.1184/R1/30442775
+- Size: 9,226 records and 14 columns
+- Licence: MIT (as stated by the dataset source)
+- Dataset card: [`data/dataset_card.md`](data/dataset_card.md)
+
+## Data Quality
+
+The initial inspection identified missing, suspect and invalid quality-control values, 30 cells containing `-999`, and 12 blank AQI categories. These issues were considered during the database design and loading process.
+
+## Normalization and Design
+
+The original wide dataset was analyzed and normalized to reduce duplication and improve data integrity. The design separates site, parameter, AQI category, quality-control status, concentration unit and measurement duration information from the main measurement records.
+
+- Normalization: UNF to 1NF, 2NF and 3NF
+- ERD: [`design/erd.png`](design/erd.png)
+- Data dictionary: [`design/data_dictionary.md`](design/data_dictionary.md)
+- Normalization explanation: [`design/normalization.md`](design/normalization.md)
+
+# Phase III — Oracle Database Setup
+
+The project database was created using Oracle Pluggable Database technology.
+
+- PDB: `MON_20251SEN046_ORNELLA_AQM_DB`
+- Administrative user: `ORNELLA_ADMIN`
+- Data tablespace: `AQM_DATA`
+- Index tablespace: `AQM_IDX`
+- Temporary tablespace: `AQM_TEMP`
+
+The setup scripts are located in `database/setup/`.
+
+Run the setup scripts in their numbered order, from `01_create_pdb.sql` through `05_verify.sql`, using the appropriate Oracle administrative connection. Then connect to the project PDB as `ORNELLA_ADMIN` before running the project table, data-loading and PL/SQL scripts.
+
+# Phase IV — Tables, Data Loading and Validation
+
+The relational schema includes the following main entities:
+
+- `SITE`
+- `PARAMETER`
+- `AQI_CATEGORY`
+- `QC_STATUS`
+- `CONCENTRATION_UNIT`
+- `MEASUREMENT_DURATION`
+- `AIR_QUALITY_MEASUREMENT`
+
+Supporting tables include `STG_AIR_QUALITY_RAW`, `REJECTION_LOG` and `ALERT_LOG`.
+
+The data pipeline stages raw values before loading the normalized tables. The loading process converted `-999` values to `NULL` and loaded 9,226 measurement records. The resulting measurement table contains no remaining `-999` values.
+
+Database integrity is enforced through primary keys, foreign keys, unique constraints, check constraints and indexes. The project also includes reporting, summary and read-only views:
+
+- `VW_AIR_QUALITY_REPORT`
+- `VW_AIR_QUALITY_SUMMARY`
+- `VW_MEASUREMENT_READONLY`
+
+# Phase V — PL/SQL Business Logic and Analytics
+
+PL/SQL implements the business operations for checking PM2.5 readings, handling rejected data and recording eligible alerts.
+
+Implemented functions include:
+
+- `FN_CHECK_ALERT`
+- `FN_AVG_PM25`
+- `FN_GET_AQI_CATEGORY`
+
+Implemented procedures include:
+
+- `RAISE_ALERT`
+- `LOG_REJECTIONS`
+- `PRC_BATCH_RAISE_ALERTS`
+
+The package `PKG_AQM_OPERATIONS` groups related alert and rejection operations. Cursor processing, bulk operations and exception and transaction handling support the implementation.
+
+Analytical queries use `RANK`, running `AVG`, `LAG` and `DENSE_RANK` to analyze PM2.5 readings and AQI categories.
+
+Testing produced 5,390 unique alert records and 14 rejection records.
+
+# Phase VI — Security, Rules and Auditing
+
+The security implementation enforces database-level DML restrictions and records attempted operations.
+
+Main components:
+
+- `AQM_DML_AUDIT` — stores DML audit records.
+- `AQM_HOLIDAY` — stores configured holiday dates.
+- `FN_CHECK_WORKING_DAY` — identifies weekdays, weekends and configured holidays.
+- `TRG_AQM_MEASUREMENT_RULES` — enforces DML rules on `AIR_QUALITY_MEASUREMENT`.
+- `TRG_ALERT_LOG_BEFORE` and `TRG_ALERT_LOG_AFTER` — enforce rules on `ALERT_LOG`.
+
+Denied DML attempts are written to `AQM_DML_AUDIT` using autonomous transaction logging before the operation is rejected. This allows the audit record to persist even when the attempted operation fails.
+
+Security testing included a denied weekday INSERT, restricted-user permission tests and SQL injection input validation through `PRC_SECURE_MEASUREMENT_LOOKUP`.
+
+The triggers protect the specified tables; they should not be interpreted as restrictions applied automatically to every table in the database.
+
+# Phase VII — Innovation and Integration
+
+The project includes a Python-based interactive dashboard built with Streamlit.
+
+**Technologies:**
+- Python 3.13.17
+- Streamlit 1.68.0
+- python-oracledb 26.2.0
+- Pandas
+- Oracle Database
+
+The application connects directly to the project PDB and retrieves actual measurement records. It displays measurement totals, PM2.5 statistics, AQI statistics, date-range filtering, a PM2.5 trend chart, an AQI category distribution and a measurement table.
+
+The current dashboard uses read-only SELECT queries. It does not execute database procedures or modify database records. Business rules remain implemented in PL/SQL.
+
+Application source code, dependencies, instructions and screenshots are available in [`innovation/`](innovation/).
+
+# Data Pipeline
+
+The complete pipeline diagram illustrates the flow from the original dataset through data quality checks, Oracle database setup, data loading, PL/SQL business logic, security, the Streamlit innovation and final monitoring results.
+
+- [View the data pipeline diagram](docs/pipeline/data_pipeline.png)
+- [Editable Draw.io diagram](docs/pipeline/data_pipeline.drawio)
+
+# Running the Project
+
+1. Review the dataset card and research documentation.
+2. Connect to Oracle using an administrative account.
+3. Execute the five numbered PDB setup scripts in `database/setup/` in order.
+4. Connect to the project PDB as `ORNELLA_ADMIN`.
+5. Execute the schema creation and data-loading scripts in their documented order.
+6. Execute the PL/SQL functions, procedures and package scripts.
+7. Execute the analytical queries and test scripts.
+8. Execute the Phase VI trigger and security scripts.
+9. Run the Python dashboard using the instructions in [`innovation/README.md`](innovation/README.md).
+
+Use the SQL script headers and phase documentation to identify the execution order for the schema, loading, PL/SQL and security scripts.
+
+# Challenges and Future Improvements
+
+## Challenges
+
+- **Tool accessibility:** Tableau was initially considered, but accessibility limitations led to a switch to Python and Streamlit.
+- **Dataset accessibility:** Some initially considered datasets were not freely accessible, so a publicly accessible dataset from Carnegie Mellon's KiltHub repository was selected.
+- **Data quality:** Missing, invalid and suspect values required additional cleaning and validation.
+- **Database integration:** Connecting the Python dashboard to Oracle required configuring the environment and installing the appropriate database driver.
+
+## Future Improvements
+
+- **Geographical expansion:** Extend the system beyond Kigali to other cities and countries.
+- **Broader environmental monitoring:** Support additional environmental indicators and measurement instruments.
+- **Advanced monitoring:** Introduce real-time data collection, automated alerts and more detailed reporting.
+- **Scalability:** Develop the platform to support multiple monitoring locations while maintaining data quality and reliability.
+
+The long-term goal is to create an adaptable environmental monitoring platform that supports environmental protection and informed decision-making across different locations.
+
+# References
+
+- Carnegie Mellon University, KiltHub. Kigali US Embassy PM2.5 (T640) dataset. https://doi.org/10.1184/R1/30442775
+- Oracle Database documentation.
+- Streamlit documentation: https://docs.streamlit.io/
+- python-oracledb documentation: https://python-oracledb.readthedocs.io/
