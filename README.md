@@ -53,6 +53,38 @@ public.
 
 - ***Data manager*** : responsible for reviewing the rejection log and reporting data quality problems.
 
+### Implementation
+
+The implements the database operations needed to support the PM2.5 monitoring process using PL/SQL functions, procedures, a package, cursors, bulk processing, and analytical queries.
+
+Functions and Procedures
+
+The implemented functions check alert eligibility, calculate average PM2.5 concentrations over a date range, and retrieve AQI categories. The procedures raise alerts, log rejected readings, and process eligible measurements in batches.
+
+Package
+
+The package PKG_AQM_OPERATIONS groups alert and rejection operations. It includes public procedures for processing alerts and logging invalid readings, as well as a private helper for validating measurement IDs.
+
+Cursor and Bulk Processing
+
+An explicit cursor retrieves measurements requiring alerts. BULK COLLECT and FORALL process records in batches, while checking for existing alerts to prevent duplicates.
+
+Exception and Transaction Handling
+
+Exception handling provides meaningful error messages for invalid inputs and database errors. COMMIT, ROLLBACK, and SAVEPOINT are used to manage database transactions and protect data integrity.
+
+Analytical Queries
+
+Window functions, including RANK, AVG, LAG, and DENSE_RANK, are used to identify high PM2.5 readings, calculate running averages, compare consecutive readings, and rank measurements within AQI categories.
+
+Testing Results
+
+Testing successfully recorded 14 rejection entries and 5,390 unique alert records. The alert records included both Unhealthy and Unhealthy for Sensitive Groups categories. Functions, procedures, package operations, and bulk processing were tested.
+
+Implementation Limitation
+
+The system records alerts in the database but does not yet send external notifications to environmental officers. Historical Missing and Invalid readings were logged without deleting the original measurements.
+
 ### Data activities 
 
 |**Task**     |   **Type**   | **Information involved**|
